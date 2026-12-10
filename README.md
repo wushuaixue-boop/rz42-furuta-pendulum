@@ -2,10 +2,12 @@
 
 An open-source rotary inverted pendulum (Furuta pendulum) built with a **3D-printed chassis**, a **42 mm closed-loop stepper** (position-command interface), a **608ZZ pendulum bearing**, and an **AS5600 magnetic encoder** — covering the complete end-to-end pipeline from **symbolic Kane dynamics** and **encoder-only parameter identification** to **MuJoCo simulation** and **2-minute continuous autonomous swing-up & upright balance on real hardware**.
 
-| 1. Analytical Kane ODE (Jupyter / Matplotlib) | 2. MuJoCo 3D Physics Simulation | 3. Real Physical Hardware (Autonomous) |
+| 1. Analytical Kane ODE (Matplotlib) | 2. MuJoCo 3D Rigid-Body Physics | 3. Real Physical Hardware (Autonomous) |
 | :---: | :---: | :---: |
 | ![Kane ODE simulation](results/kane_ode_sim.gif) | ![MuJoCo simulation](results/demo_swingup.gif) | ![Real hardware autonomous swing-up and balance](results/real_hardware_demo.gif) |
-| Nonlinear Kane ODE + servo delay & notch (`identification/render_ode_demo.py`) | Full CAD meshes, bearings & stepper servo (`control/viewer.py`) | Real rig: autonomous swing-up → **117.7 s** balance (**1.03°** RMS, 0 errors) |
+| Catches at **`3.11 s`**, holds upright (`1.93°` stiction RMS) | Catches at **`3.77 s`**, holds upright (`0.16°` RMS) | Catches at **`7.28 s`**, holds **`117.7 s`** (`1.03°` RMS) |
+
+> **One Unified Parameter Set — Time- & Camera-Synchronized Comparison.** All three animations above run the **exact same identified physical plant parameters** ($\omega^2 = 156.6$, $\kappa = 0.90$, $\beta = 2.59$, $\phi = 5.28$, loaded servo $\omega_s = 140\text{ rad/s}$, $\zeta = 0.12$, $\tau = 12\text{ ms}$) and the **exact same 90 Hz controller** ([`hardware/upright_config.json`](hardware/upright_config.json): 6-state notched $\Delta u$-LQR + 48° PLL swing-up). Both simulations integrate freely from rest at $t = 0$ and are sliced to the exact `11.20 s` (`140` frames @ `12.5 fps`, `t = 0.97 s → 12.17 s`) window where the real-hardware video recording begins: at `t = 1.61 s`, all three reach the top within `10°` of one another (`154°` / `149°` / `144°`), and all three stabilize upright.
 
 > **Credit.** This project is inspired by **[rotary-inverted-pendulum](https://github.com/ferrolho/rotary-inverted-pendulum) by Henrique Ferrolho** (MIT License). Taken or adapted from it: the overall rig concept and joint conventions, initial bearing-friction guesses, and the idea of fitting a simulator to bench measurements. The closed-loop stepper mechanical redesign, MuJoCo model, symbolic Kane derivation, encoder-only identification, and real-hardware Sim-to-Real control stack are original work here. See [`NOTICE.md`](NOTICE.md).
 
@@ -17,7 +19,7 @@ An open-source rotary inverted pendulum (Furuta pendulum) built with a **3D-prin
 |---|---|
 | [`cad/`](cad) | Printable & off-the-shelf STEP AP214 files (`step/`) and OpenCASCADE C++ generator (`generator/`). |
 | [`identification/`](identification) | `01_kane_model.ipynb` (SymPy Kane derivation + 3D animation), `02_parameter_identification.ipynb` (encoder-only sysid), `03_evaluate_against_truth.ipynb` (benchmarking), `render_ode_demo.py` (reproduces GIF 1), `identified_parameters.json`, and `EXPERIMENT_PROTOCOL.md`. |
-| [`mujoco/`](mujoco) | Nominal CAD model (`rz42_pendulum.xml`), hidden validation plant (`rz42_real_plant.xml`), STL meshes, and experiment runners. |
+| [`mujoco/`](mujoco) | Nominal CAD model (`rz42_pendulum.xml`), sysid benchmark plant (`rz42_real_plant.xml`), real-hardware calibrated plant (`rz42_hardware_matched.xml`), synchronized GIF renderer (`render_mujoco_demo.py`), STL meshes, and experiment runners. |
 | [`dataset/`](dataset) | Encoder-only simulation logs (`t, arm_cmd, q1_meas, q2_meas`) and bench measurements used by `02_parameter_identification.ipynb`. |
 | [`control/`](control) | MuJoCo closed-loop position-command swing-up, discrete LQR, hybrid switching, live viewer (`control/viewer.py`), headless demo (`control/run_demo.py`), and automated validation suite (`control/validate.py`). |
 | [`hardware/`](hardware) | Real-hardware Sim-to-Real stack: standalone Linux SBC real-time controller (`fast_furuta.py`), reproducible 6-state notched LQR synthesis (`design_controller.py`), identified hardware config (`upright_config.json`), and measured hardware plots (`hardware/results/`). |
@@ -114,13 +116,14 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 2. Reproduce Kane Dynamics, Identification & GIF 1
+### 2. Reproduce Kane Dynamics, Identification & Synchronized Simulation GIFs
 ```bash
 jupyter notebook identification          # run 01 -> 02 -> 03 in order
-python identification/render_ode_demo.py # regenerates results/kane_ode_sim.gif
+python identification/render_ode_demo.py # regenerates results/kane_ode_sim.gif (unified hardware params)
+python mujoco/render_mujoco_demo.py      # regenerates results/demo_swingup.gif (unified hardware params)
 ```
 
-### 3. Run MuJoCo Simulation & Validation Suite
+### 3. Run Interactive MuJoCo Viewer & Sysid Benchmark Suite
 ```bash
 python -m control.viewer                 # live 3D viewer: swing-up -> LQR -> tap -> hard push -> recovery
 python -m control.run_demo               # headless run, logs & plots in results/

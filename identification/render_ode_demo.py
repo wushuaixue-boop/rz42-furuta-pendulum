@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Render a clean 3-D Matplotlib GIF of the analytical Kane ODE model (swing-up + LQR).
+"""Render a synchronized 3-D Matplotlib GIF of the analytical Kane ODE model.
 
-Uses the exact encoder-only nonlinear pendulum equation derived in `01_kane_model.ipynb`
-coupled to the real identified position-servo + transport-delay dynamics, and saves
-`results/kane_ode_sim.gif` matching the aspect ratio of the MuJoCo and hardware GIFs.
+Uses the exact encoder-only nonlinear pendulum equation derived in
+`01_kane_model.ipynb` coupled to the identified real-hardware PD42S1 position
+servo and transport delay, driven by the exact controller in
+`hardware/upright_config.json` (90 Hz notched delay-augmented du-LQR + PLL
+swing-up). Output (`results/kane_ode_sim.gif`) is time- and camera-synchronized
+with `results/demo_swingup.gif` (MuJoCo) and `results/real_hardware_demo.gif`.
 """
 from __future__ import annotations
 
@@ -16,18 +19,72 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D  # noqa: F401
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 REPO = Path(__file__).resolve().parent.parent
 TWO_PI = 2.0 * math.pi
+
+# Synchronized showcase window matching the real hardware video (140 frames @ 12.5 fps = 80 ms exact)
+T_START_SYNC = 0.97
+FPS_SYNC = 12.5
+N_FRAMES_SYNC = 140  # 11.200 s exact real-time, zero GIF centisecond drift
+DURATION_SYNC = N_FRAMES_SYNC / FPS_SYNC
+FRAME_W, FRAME_H = 320, 380
+HEADER_H = 44
 
 
 def wrap_pi(a: float) -> float:
     return (a + math.pi) % TWO_PI - math.pi
 
 
-def simulate_kane_ode(cfg: dict, duration_s: float = 7.5):
-    """Integrate the nonlinear Kane pendulum ODE + loaded position servo with PLL swing-up & notched LQR."""
+def load_font(size: int, bold: bool = False, mono: bool = False):
+    candidates = []
+    if mono:
+        candidates += [
+            "C:/Windows/Fonts/consolab.ttf" if bold else "C:/Windows/Fonts/consola.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        ]
+    else:
+        candidates += [
+            "C:/Windows/Fonts/segoeui.ttf" if not bold else "C:/Windows/Fonts/segoeuib.ttf",
+            "C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ]
+    for path in candidates:
+        if Path(path).exists():
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+def draw_header(img: Image.Image, label: str, mode: str, t_s: float, q2_rad: float) -> Image.Image:
+    """Stamp the uniform 44 px status banner shared by all 3 showcase GIFs."""
+    canvas = Image.new("RGB", (FRAME_W, FRAME_H), (248, 249, 250))
+    canvas.paste(img, (0, HEADER_H))
+    draw = ImageDraw.Draw(canvas)
+    f_title = load_font(13, bold=True)
+    f_mono = load_font(12, bold=False, mono=True)
+
+    is_bal = mode == "LQR_BALANCE"
+    accent = (27, 127, 75) if is_bal else (42, 111, 219)
+    mode_txt = "LQR BALANCE" if is_bal else "SWING-UP"
+    draw.rectangle([0, 0, FRAME_W, HEADER_H], fill=(248, 249, 250))
+    draw.line([0, HEADER_H - 1, FRAME_W, HEADER_H - 1], fill=(215, 220, 226), width=1)
+    # Left color pill
+    draw.rectangle([0, 0, 5, HEADER_H - 1], fill=accent)
+    draw.text((12, 5), f"{label}  |  {mode_txt}", fill=accent, font=f_title)
+
+    if is_bal:
+        delta_deg = math.degrees(wrap_pi(q2_rad - math.pi))
+        sub = f"t ={t_s:6.2f} s   delta = {delta_deg:+5.1f} deg"
+    else:
+        q2_deg = math.degrees(wrap_pi(q2_rad))
+        sub = f"t ={t_s:6.2f} s   q2    = {q2_deg:+5.0f} deg"
+    draw.text((12, 24), sub, fill=(55, 65, 81), font=f_mono)
+    return canvas
+
+
+def simulate_kane_ode(cfg: dict, duration_s: float = 12.6, dt_ctrl: float = 0.01115):
+    """Integrate the nonlinear Kane pendulum ODE + loaded position servo with the exact hardware controller."""
     plant = cfg["identified_plant"]
     w2 = float(plant["omega2"])
     kappa = float(plant["kappa"])
@@ -56,14 +113,18 @@ def simulate_kane_ode(cfg: dict, duration_s: float = 7.5):
     min_dwell = float(cfg["min_dwell_s"])
     cmd_lim = math.radians(65.0)
 
-    dt_ctrl = 0.011
     dt_sub = 0.001
     delay_steps = max(1, int(round(tau_s / dt_sub)))
+    n_sub = int(round(dt_ctrl / dt_sub))
 
-    q1 = q2 = qd1 = qd2 = 0.0
+    # Exact initial rest pose from real hardware preflight (q1 = 0, q2 = +0.66 deg)
+    q1 = 0.0
+    q2 = math.radians(0.66)
+    qd1 = qd2 = 0.0
     u_buf = [0.0] * delay_steps
     uc1 = uc2 = ua1 = ua2 = u_sent = q1_eq = 0.0
-    prev_q1 = prev_q2 = v1 = v2 = 0.0
+    prev_q1, prev_q2 = q1, q2
+    v1 = v2 = 0.0
     pll_th = pll_v2f = pll_t0 = 0.0
     mode = "SWING_UP"
     t_mode = -1e9
@@ -74,7 +135,7 @@ def simulate_kane_ode(cfg: dict, duration_s: float = 7.5):
     half = 0.5 * dt_sub
     sixth = dt_sub / 6.0
 
-    ts, q1s, q2s, modes = [], [], [], []
+    ts, q1s, q2s, modes, events = [], [], [], [], []
     t = 0.0
     k = 0
     while t <= duration_s:
@@ -95,12 +156,14 @@ def simulate_kane_ode(cfg: dict, duration_s: float = 7.5):
             t_mode = t
             q1_eq = q1
             uc1 = uc2 = ua1 = ua2 = u_sent
+            events.append((t, mode, math.degrees(dm)))
         elif mode == "LQR_BALANCE" and dwell and (abs(dm) > drop_rad or abs(q1) > cmd_lim * 0.92):
             mode = "SWING_UP"
             t_mode = t
             pll_th = pll_v2f = 0.0
             pll_t0 = t
             uc1 = uc2 = ua1 = ua2 = u_sent
+            events.append((t, mode, math.degrees(dm)))
 
         E = 0.5 * v2 * v2 + w2 * (1.0 - math.cos(q2))
         al_p = 1.0 - math.exp(-TWO_PI * pump_fc * dt_ctrl)
@@ -140,7 +203,6 @@ def simulate_kane_ode(cfg: dict, duration_s: float = 7.5):
         q2s.append(q2)
         modes.append(mode)
 
-        n_sub = int(round(dt_ctrl / dt_sub))
         for _ in range(n_sub):
             u_buf.append(u_sent)
             u_eff = u_buf.pop(0)
@@ -172,16 +234,21 @@ def simulate_kane_ode(cfg: dict, duration_s: float = 7.5):
         t += dt_ctrl
         k += 1
 
-    return np.array(ts), np.array(q1s), np.array(q2s), modes
+    return np.array(ts), np.array(q1s), np.array(q2s), modes, events
 
 
 def render_gif(out_path: Path, cfg_path: Path):
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-    ts, q1s, q2s, modes = simulate_kane_ode(cfg, duration_s=10.0)
+    ts, q1s, q2s, modes, events = simulate_kane_ode(cfg, duration_s=T_START_SYNC + DURATION_SYNC + 0.1)
+
+    sel = ts >= 5.0
+    dm_ss = np.array([math.degrees(wrap_pi(a - math.pi)) for a in q2s[sel]])
+    print(f"Kane ODE events: {[(round(e[0], 2), e[1], round(e[2], 1)) for e in events]}")
+    print(f"Kane ODE steady-state (t>=5s): delta RMS = {np.sqrt(np.mean(dm_ss**2)):.2f} deg")
 
     # Exact geometry matching 01_kane_model.ipynb cell 44 (meters)
-    r_val = 0.055
-    L_arm = 0.060
+    r_val = 0.0564
+    L_arm = 0.062
     h_val = 0.0
     L_tip = 0.080
 
@@ -195,45 +262,50 @@ def render_gif(out_path: Path, cfg_path: Path):
         tip_ = piv_ - L_tip * bz_
         return end_, piv_, tip_
 
-    # Precompute smooth 90 Hz tip trajectory for silky-smooth trail arcs
     all_tips = np.array([geom(q1s[i], q2s[i])[2] for i in range(len(ts))])
-
-    # Render at 15 fps (~150 frames), 360x427 px matching MuJoCo demo_swingup.gif
-    target_times = np.arange(0.0, ts[-1], 1.0 / 15.0)
+    target_times = T_START_SYNC + np.arange(N_FRAMES_SYNC) / float(FPS_SYNC)
     indices = [int(np.argmin(np.abs(ts - tt))) for tt in target_times]
 
-    fig = plt.figure(figsize=(3.6, 4.27), dpi=100, facecolor="#f8f9fa")
-    ax3 = fig.add_subplot(111, projection="3d", facecolor="#f8f9fa")
-    fig.subplots_adjust(left=0.0, right=1.0, bottom=0.02, top=0.90)
+    body_h = FRAME_H - HEADER_H
+    fig = plt.figure(figsize=(FRAME_W / 100.0, body_h / 100.0), dpi=100, facecolor="#f4f6f9")
+    ax3 = fig.add_subplot(111, projection="3d", facecolor="#f4f6f9")
+    fig.subplots_adjust(left=-0.03, right=1.01, bottom=0.01, top=1.02)
 
     lim = 0.105
     ax3.set_xlim(-lim, lim)
     ax3.set_ylim(-lim, lim)
-    ax3.set_zlim(-0.095, 0.115)
-    ax3.set_box_aspect([1.0, 1.0, 1.05])
-    ax3.view_init(elev=22, azim=-52)
-    ax3.set_xlabel("x (m)", fontsize=7, labelpad=-2)
-    ax3.set_ylabel("y (m)", fontsize=7, labelpad=-2)
-    ax3.set_zlabel("z (m)", fontsize=7, labelpad=-2)
+    ax3.set_zlim(-0.095, 0.105)
+    ax3.set_box_aspect([1.0, 1.0, 1.0])
+    # Front-left perspective matching the real hardware camera (+q1 & +q2 both move left -> right)
+    ax3.view_init(elev=15, azim=-17)
+    ax3.set_xticks([-0.1, 0.0, 0.1])
+    ax3.set_yticks([-0.1, 0.0, 0.1])
+    ax3.set_zticks([-0.08, 0.0, 0.08])
+    ax3.set_xlabel("x (m)", fontsize=7, labelpad=-4)
+    ax3.set_ylabel("y (m)", fontsize=7, labelpad=-4)
+    ax3.set_zlabel("z (m)", fontsize=7, labelpad=-4)
     ax3.tick_params(labelsize=6, pad=-2)
 
-    # Static motor pedestal / shaft
+    # Static motor cylinder outline matching RZ42 base geometry
     theta_c = np.linspace(0, TWO_PI, 40)
-    ax3.plot(0.028 * np.cos(theta_c), 0.028 * np.sin(theta_c), np.full_like(theta_c, -0.09), color="#888", lw=1.2, alpha=0.5)
-    ax3.plot([0, 0], [0, 0], [-0.09, 0.0], color="#6c757d", lw=7, alpha=0.6)
+    r_base = 0.042
+    ax3.plot(r_base * np.cos(theta_c), r_base * np.sin(theta_c), np.full_like(theta_c, -0.090), color="#6c757d", lw=1.1, alpha=0.45)
+    ax3.plot(r_base * np.cos(theta_c), r_base * np.sin(theta_c), np.full_like(theta_c, -0.008), color="#6c757d", lw=1.1, alpha=0.55)
+    ax3.plot([0, 0], [0, 0], [-0.090, 0.0], color="#495057", lw=7, alpha=0.55)
 
     trail_line, = ax3.plot([], [], [], "-", color="#d1495b", lw=1.2, alpha=0.35)
     arm_line, = ax3.plot([], [], [], "-", color="#2a6fdb", lw=5.5, solid_capstyle="round")
-    pen_line, = ax3.plot([], [], [], "o-", color="#d1495b", lw=3.2, markersize=6, solid_capstyle="round")
-    title = fig.suptitle("", fontsize=9.5, fontweight="bold", y=0.965)
-    badge = ax3.text2D(0.04, 0.92, "", transform=ax3.transAxes, fontsize=8, family="monospace")
+    pen_line, = ax3.plot([], [], [], "o-", color="#d1495b", lw=3.2, markersize=7, solid_capstyle="round")
 
     pil_frames = []
-    for idx in indices:
+    for k_f, idx in enumerate(indices):
         q1v, q2v, m = q1s[idx], q2s[idx], modes[idx]
         end_, piv_, tip_ = geom(q1v, q2v)
-        i0 = max(0, idx - 36)  # ~0.4 s smooth trail
+        i0 = max(0, idx - 32)
         th = all_tips[i0 : idx + 1]
+        col = "#1b7f4b" if m == "LQR_BALANCE" else "#d1495b"
+        trail_line.set_color(col)
+        pen_line.set_color(col)
         trail_line.set_data(th[:, 0], th[:, 1])
         trail_line.set_3d_properties(th[:, 2])
         arm_line.set_data([0.0, end_[0]], [0.0, end_[1]])
@@ -241,19 +313,11 @@ def render_gif(out_path: Path, cfg_path: Path):
         pen_line.set_data([piv_[0], tip_[0]], [piv_[1], tip_[1]])
         pen_line.set_3d_properties([piv_[2], tip_[2]])
 
-        delta_deg = math.degrees(wrap_pi(q2v - math.pi))
-        if m == "LQR_BALANCE":
-            title.set_text("Kane ODE Simulation — LQR BALANCE")
-            title.set_color("#1b7f4b")
-            badge.set_text(f"t={ts[idx]:4.2f}s  δ={delta_deg:+5.1f}°")
-        else:
-            title.set_text("Kane ODE Simulation — SWING-UP")
-            title.set_color("#2a6fdb")
-            badge.set_text(f"t={ts[idx]:4.2f}s  q2={math.degrees(wrap_pi(q2v)):+5.0f}°")
-
         fig.canvas.draw()
         rgba = np.asarray(fig.canvas.buffer_rgba())
-        pil_frames.append(Image.fromarray(rgba[:, :, :3]).quantize(colors=96, method=Image.Quantize.MEDIANCUT))
+        body_im = Image.fromarray(rgba[:, :, :3])
+        full_im = draw_header(body_im, "Kane ODE", m, float(target_times[k_f]), q2v)
+        pil_frames.append(full_im.quantize(colors=96, method=Image.Quantize.MEDIANCUT))
 
     plt.close(fig)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -261,7 +325,7 @@ def render_gif(out_path: Path, cfg_path: Path):
         out_path,
         save_all=True,
         append_images=pil_frames[1:],
-        duration=67,
+        duration=int(round(1000.0 / FPS_SYNC)),
         loop=0,
         optimize=True,
     )
