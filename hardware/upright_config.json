@@ -1,0 +1,63 @@
+{
+  "controller": "100Hz_notched_delay_augmented_du_lqr_v3",
+  "identified_plant": {
+    "omega2": 156.6,
+    "kappa": 0.90,
+    "beta": 2.59,
+    "phi": 5.28,
+    "ws_rad_s": 140.0,
+    "zeta": 0.12,
+    "tau_s": 0.012,
+    "Ts_s": 0.01,
+    "q2_down_raw": 1821.5,
+    "q2_sign": -1
+  },
+  "design": {
+    "state": ["q1 - q1_eq", "delta", "qd1", "qd2", "uc_{k-1} - q1_eq", "uc_{k-2} - q1_eq"],
+    "control_law": "uc_k = uc_{k-1} - K @ x; ua_k = biquad_notch22(uc_k)",
+    "tau_design_s": 0.014,
+    "kappa_design": 0.95,
+    "Q": [40.0, 400.0, 1.0, 4.0, 5.0, 5.0],
+    "R_du": 400000.0,
+    "notch_f0_hz": 22.0,
+    "notch_Q": 0.6
+  },
+  "K": [
+    -0.23737,
+    0.31972,
+    -0.02289,
+    0.02312,
+    0.3035,
+    -0.07495
+  ],
+  "cmd_notch": [
+    0.549882,
+    -0.206075,
+    0.549882,
+    -0.206075,
+    0.099764
+  ],
+  "velocity_cutoff_hz": 22.0,
+  "catch_angle_deg": 22.0,
+  "balance_catch_angle_deg": 8.0,
+  "balance_hold_ticks": 4,
+  "drop_angle_deg": 38.0,
+  "catch_rate": 10.0,
+  "balance_catch_rate": 3.5,
+  "catch_arm_max_deg": 48.0,
+  "catch_arm_rate": 10.0,
+  "arm_return_rate": 0.35,
+  "cmd_slew_radps": 14.0,
+  "omega2": 156.6,
+  "energy_margin": 0.05,
+  "pump_mode": "pll",
+  "pump_gain": 10.0,
+  "pump_energy_band": 0.2,
+  "pump_amp_deg": 48.0,
+  "pump_filter_hz": 5.0,
+  "kick_amp_deg": 18.0,
+  "kick_duration_s": 0.22,
+  "kick_rearm_s": 0.5,
+  "kick_energy": 2.0,
+  "min_dwell_s": 0.15
+}

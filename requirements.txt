@@ -2,5 +2,6 @@ numpy
 scipy
 sympy
 matplotlib
+Pillow
 notebook
 mujoco

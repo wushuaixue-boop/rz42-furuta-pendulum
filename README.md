@@ -1,180 +1,160 @@
-# RZ42: a ZDT-42 stepper Furuta pendulum, from CAD to identified model
+# RZ42 Furuta Pendulum — From Kane Dynamics & MuJoCo to Real-Hardware Sim-to-Real
 
-A rotary inverted pendulum (Furuta pendulum) driven by a **ZDT 42×48 closed-loop stepper** (Y42 V2.0 driver board), with a 608ZZ pendulum bearing and an AS5600 magnetic encoder. It is designed to be 3D-printed with M3×5×4 heat inserts.
+An open-source rotary inverted pendulum (Furuta pendulum) built with a **3D-printed chassis**, a **42 mm closed-loop stepper** (position-command interface), a **608ZZ pendulum bearing**, and an **AS5600 magnetic encoder** — covering the complete end-to-end pipeline from **symbolic Kane dynamics** and **encoder-only parameter identification** to **MuJoCo simulation** and **2-minute continuous autonomous swing-up & upright balance on real hardware**.
 
-The repository covers the whole chain:
+| 1. Analytical Kane ODE (Jupyter / Matplotlib) | 2. MuJoCo 3D Physics Simulation | 3. Real Physical Hardware (Autonomous) |
+| :---: | :---: | :---: |
+| ![Kane ODE simulation](results/kane_ode_sim.gif) | ![MuJoCo simulation](results/demo_swingup.gif) | ![Real hardware autonomous swing-up and balance](results/real_hardware_demo.gif) |
+| Nonlinear Kane ODE + servo delay & notch (`identification/render_ode_demo.py`) | Full CAD meshes, bearings & stepper servo (`control/viewer.py`) | Real rig: autonomous swing-up → **117.7 s** balance (**1.03°** RMS, 0 errors) |
 
-1. **CAD**: printable parts plus the bought parts, as STEP files.
-2. **MuJoCo model**: the CAD assembly with a mass model for 15 % infill prints and a coin in the pendulum.
-3. **Equations of motion**: derived with Kane's method in SymPy.
-4. **Parameter identification**: from encoder logs only (no torque), tested on a hidden "real" plant and ready to repeat on hardware.
-5. **Control**: energy-based swing-up and LQR balancing, both commanding only the **stepper's arm position** `q1_cmd`, with automatic switching. Validated in MuJoCo on the hidden plant.
+> **Credit.** This project is inspired by **[rotary-inverted-pendulum](https://github.com/ferrolho/rotary-inverted-pendulum) by Henrique Ferrolho** (MIT License). Taken or adapted from it: the overall rig concept and joint conventions, initial bearing-friction guesses, and the idea of fitting a simulator to bench measurements. The closed-loop stepper mechanical redesign, MuJoCo model, symbolic Kane derivation, encoder-only identification, and real-hardware Sim-to-Real control stack are original work here. See [`NOTICE.md`](NOTICE.md).
 
-> **Credit.** This project is based on, and inspired by, **[rotary-inverted-pendulum](https://github.com/ferrolho/rotary-inverted-pendulum) by Henrique Ferrolho** (MIT License): a £20 DIY rotary inverted pendulum with an RL controller.
->
-> Taken or adapted from it:
-> * the overall rig concept and joint conventions (URDF zero = arm along −y, pendulum hinge along the arm);
-> * the pendulum-bearing friction values used as the initial guess (from its `policy/sysid_params_rig2.json`);
-> * the idea of measuring the rig and fitting a simulator to it.
->
-> The stepper-based mechanical redesign, the MuJoCo model of it, the Kane derivation and the identification here are new work. Please also cite and star the original project. See [`NOTICE.md`](NOTICE.md).
+---
 
-## Repository layout
+## Repository Layout
 
-| Folder | What is in it |
+| Folder | Contents |
 |---|---|
-| [`cad/`](cad) | `step/`: all parts as STEP AP214 (open and edit in SolidWorks, Fusion, FreeCAD). `generator/`: the OpenCASCADE C++ source that builds them. |
-| [`mujoco/`](mujoco) | `rz42_pendulum.xml`: the nominal (CAD) model. `rz42_real_plant.xml`: the hidden "real rig" used for the identification test. Also the experiment scripts, meshes and sine-test results. |
-| [`dataset/`](dataset) | Encoder-only experiment logs (`t, arm_cmd, q1_meas, q2_meas`), the bench measurements taken on the assembled rig, and the hidden ground truth (read only by notebook 03). |
-| [`control/`](control) | Swing-up, LQR, hybrid switching, ZDT position-servo model, MuJoCo closed-loop runner and viewer, validation tests, `config.json`. See [`docs/CONTROL_REPORT.md`](docs/CONTROL_REPORT.md). |
-| [`results/`](results) | Demo log, plots, video and validation summary of the controller. |
-| [`docs/`](docs) | [`DYNAMICS_AND_CONTROL.md`](docs/DYNAMICS_AND_CONTROL.md) (Kane's method → control → LQR, explained) and [`CONTROL_REPORT.md`](docs/CONTROL_REPORT.md) (controller design and validation). |
-| [`identification/`](identification) | `01_kane_model.ipynb`: equations of motion with Kane's method. `02_parameter_identification.ipynb`: encoder-only identification, the one to use on the real rig. `03_evaluate_against_truth.ipynb`: scoring for the simulation study only. `EXPERIMENT_PROTOCOL.md`: the lab procedure. |
+| [`cad/`](cad) | Printable & off-the-shelf STEP AP214 files (`step/`) and OpenCASCADE C++ generator (`generator/`). |
+| [`identification/`](identification) | `01_kane_model.ipynb` (SymPy Kane derivation + 3D animation), `02_parameter_identification.ipynb` (encoder-only sysid), `03_evaluate_against_truth.ipynb` (benchmarking), `render_ode_demo.py` (reproduces GIF 1), `identified_parameters.json`, and `EXPERIMENT_PROTOCOL.md`. |
+| [`mujoco/`](mujoco) | Nominal CAD model (`rz42_pendulum.xml`), hidden validation plant (`rz42_real_plant.xml`), STL meshes, and experiment runners. |
+| [`dataset/`](dataset) | Encoder-only simulation logs (`t, arm_cmd, q1_meas, q2_meas`) and bench measurements used by `02_parameter_identification.ipynb`. |
+| [`control/`](control) | MuJoCo closed-loop position-command swing-up, discrete LQR, hybrid switching, live viewer (`control/viewer.py`), headless demo (`control/run_demo.py`), and automated validation suite (`control/validate.py`). |
+| [`hardware/`](hardware) | Real-hardware Sim-to-Real stack: standalone Linux SBC real-time controller (`fast_furuta.py`), reproducible 6-state notched LQR synthesis (`design_controller.py`), identified hardware config (`upright_config.json`), and measured hardware plots (`hardware/results/`). |
+| [`docs/`](docs) | [`DYNAMICS_AND_CONTROL.md`](docs/DYNAMICS_AND_CONTROL.md) (Kane's method → state space → LQR walkthrough) and [`CONTROL_REPORT.md`](docs/CONTROL_REPORT.md) (MuJoCo validation report). |
+| [`results/`](results) | Showcase GIFs, MuJoCo demo plots/video (`demo_swingup_lqr.mp4`), and validation summary. |
+| [`tools/`](tools) | Optional C MuJoCo batch runner (`mj_runner.c`) and headless replay renderer (`render_replay.c`). |
 
-## Quick start (Windows PowerShell, Python 3.10–3.12)
+---
 
-```powershell
+## 1. Dynamics Modeling
+
+From [`identification/01_kane_model.ipynb`](identification/01_kane_model.ipynb) (explained step-by-step in [`docs/DYNAMICS_AND_CONTROL.md`](docs/DYNAMICS_AND_CONTROL.md)), the full 2-DOF Furuta equations in standard manipulator form $M(q)\ddot{q} + C(q,\dot{q})\dot{q} + G(q) + F(\dot{q}) = \tau$, with $q = [q_1\ \text{arm},\ q_2\ \text{pendulum}]^\top$, $q_2 = 0$ hanging down, and $\tau = [T, 0]^\top$, are:
+
+$$M=\begin{bmatrix} J_0 + J_1\sin^2 q_2 & K\cos q_2\\ K\cos q_2 & J_2\end{bmatrix},\quad C\dot{q}=\begin{bmatrix}2J_1 \sin q_2\cos q_2\,\dot{q}_1\dot{q}_2 - K\sin q_2\,\dot{q}_2^2\\ -J_1\sin q_2\cos q_2\,\dot{q}_1^2\end{bmatrix},\quad G=\begin{bmatrix}0\\ G\sin q_2\end{bmatrix},\quad F=\begin{bmatrix} b_a\dot{q}_1 + F_a\tanh(\dot{q}_1/v_s)\\ b_p\dot{q}_2 + F_p\tanh(\dot{q}_2/v_s)\end{bmatrix}$$
+
+### Why Encoder-Only Modeling Works Without Motor Torque
+A closed-loop stepper in **position mode** accepts arm position targets $q_{1,\text{cmd}}$ and does not expose calibrated shaft torque. Dividing the pendulum row by $J_2$ eliminates the unidentifiable arm inertia $J_0$, arm friction $(b_a, F_a)$, and motor torque $T$ completely:
+
+$$\ddot{q}_2 = -\kappa\cos(q_2)\ddot{q}_1 + \rho\sin(q_2)\cos(q_2)\dot{q}_1^2 - \omega^2\sin(q_2) - \beta\dot{q}_2 - \phi\tanh(\dot{q}_2/v_s)$$
+
+Combined with an identified 2nd-order position-servo model for the stepper arm ($\ddot{q}_1 = \omega_s^2(q_{1,\text{cmd}} - q_1) - 2\zeta\omega_s\dot{q}_1$), linearizing about upright ($q_2 = \pi + \delta$) yields the exact 4-state upright control model ([`control/models.py`](control/models.py)):
+
+$$\frac{d}{dt}\begin{bmatrix} q_1 \\ \delta \\ \dot{q}_1 \\ \dot{q}_2 \end{bmatrix} = \begin{bmatrix} 0 & 0 & 1 & 0 \\ 0 & 0 & 0 & 1 \\ -\omega_s^2 & 0 & -2\zeta\omega_s & 0 \\ -\kappa\omega_s^2 & \omega^2 & -2\kappa\zeta\omega_s & -\beta \end{bmatrix}\begin{bmatrix} q_1 \\ \delta \\ \dot{q}_1 \\ \dot{q}_2 \end{bmatrix} + \begin{bmatrix} 0 \\ 0 \\ \omega_s^2 \\ \kappa\omega_s^2 \end{bmatrix} q_{1,\text{cmd}}$$
+
+---
+
+## 2. Parameter Identification (Simulation & Real Hardware)
+
+The same encoder-only identification workflow ([`identification/02_parameter_identification.ipynb`](identification/02_parameter_identification.ipynb), [`identification/EXPERIMENT_PROTOCOL.md`](identification/EXPERIMENT_PROTOCOL.md)) works both on the hidden MuJoCo benchmark and on the physical rig:
+
+1. **Free-decay experiment (motor off):** Identifies natural frequency $\omega^2 = G/J_2$ and bearing viscous/Coulomb friction $(\beta, \phi)$ from pendulum swings alone.
+2. **Multisine arm excitation (motor active):** Jointly identifies the kinematic coupling gain $\kappa = K/J_2$ and the real loaded stepper servo dynamics $(\omega_s, \zeta, \tau)$.
+
+### CAD vs. MuJoCo Benchmark vs. Real Physical Rig
+
+| Parameter | Meaning | MuJoCo CAD Guess | MuJoCo Identified (`02` notebook) | Real Physical Hardware |
+|---|---|---:|---:|---:|
+| $\omega^2$ (`rad²/s²`) | Gravity stiffness ($f_n = \sqrt{\omega^2}/2\pi$) | `153.2` (`1.97 Hz`) | `148.3` (`-0.14%` err) | **`156.6`** (`1.992 Hz`, `0.315°` decay RMSE) |
+| $\kappa$ | Arm-to-pendulum coupling gain | `0.970` | `0.945` (`+0.07%` err) | **`0.83–0.98`** (`R² = 0.917` multisine rollout) |
+| $\beta$ (`s⁻¹`) | Pendulum viscous damping | `0.37` | `0.474` (`-0.02%` err) | **`2.59`** (~5.5× real bearing damping) |
+| $\phi$ (`rad/s²`) | Pendulum Coulomb friction | `0.73` | `0.953` (`+0.5%` err) | **`5.28`** (`±1.93°` static deadband) |
+| $\omega_s / 2\pi$, $\zeta$, $\tau$ | Loaded arm position servo | `15 Hz`, `0.80`, `0 ms` (placeholder) | `15 Hz`, `0.80`, `0 ms` | **`22–24 Hz`**, **`ζ ≈ 0.10–0.17`**, **`τ ≈ 12 ms`** |
+
+In the MuJoCo benchmark, independent rollout validation improved from `83.9% → 99.3%` (multisine) and `58.9% → 98.6%` (free decay).
+
+![MuJoCo identification validation](identification/figures/validation.png)
+
+---
+
+## 3. Bridging Sim-to-Real
+
+When the simulation-tuned 4-state LQR (`ω_s = 15 Hz, ζ = 0.8, τ = 0`) was first deployed on the physical rig, it **caught upright immediately with the right sign** — validating the Kane dynamics model — and revealed four real-world hardware effects that had to be solved systematically:
+
+### Barrier 1 — Real-Time Linux UART Latency (`tcdrain()` Jiffy Stall)
+- **Problem:** Calling POSIX `tcdrain()` after every UART command stalls on Linux's 4 ms kernel timer tick, capping closed-loop rate below 50 Hz (too slow for the `τ_p = 80 ms` unstable pendulum time constant).
+- **Fix ([`hardware/fast_furuta.py`](hardware/fast_furuta.py)):** Non-blocking UART I/O with explicit `≥ 2.5 ms` inter-command pacing, interleaving the `0.6 ms` AS5600 I²C read inside the mandatory driver gap, and anti-burst tick pacing (`dt` never compresses below `Ts`). Achieved steady **`89.7 Hz` (`dt p50 = 11.00 ms`, `p95 = 11.05 ms`)** with **`0` UART errors across `11,206` cycles**.
+
+### Barrier 2 — Loaded Stepper `22–24 Hz` Resonance (`ζ ≈ 0.10–0.17`) + `12 ms` Delay
+- **Problem:** With the physical arm + pendulum inertia mounted on the shaft, the PD42S1 internal position loop became strongly underdamped (`ω_s ≈ 140–150 rad/s`, `ζ ≈ 0.10–0.17`) with `~12 ms` total UART + firmware transport delay. The un-augmented 4-state LQR excited a `23.5 Hz` limit cycle (reproduced offline by our nonlinear model to `23.5 Hz` and `3.81°` sim vs `3.90°` real RMS).
+- **Fix ([`hardware/design_controller.py`](hardware/design_controller.py), [`hardware/upright_config.json`](hardware/upright_config.json)):**
+  1. **6-state fractional-delay Δu-LQR:** Augmented the exact 4-state Kane upright model with command-history states $x = [q_1 - q_{1,\text{eq}},\ \delta,\ \dot{q}_1,\ \dot{q}_2,\ u_{k-1} - q_{1,\text{eq}},\ u_{k-2} - q_{1,\text{eq}}]^\top$ and penalized input increments $\Delta u_k = u_k - u_{k-1}$ (`R_du = 400000`).
+  2. **`22 Hz` broad digital biquad notch (`Q = 0.6`):** Attenuates the `16.7–24 Hz` servo resonance by `-8` to `-132 dB` while leaving the `2 Hz` pendulum pole virtually untouched (`-0.1 dB`, `-7.3°` phase).
+  3. **Exact 12-state robustness audit:** Including the `22 Hz` dirty-derivative velocity estimator, closed-loop spectral radius stays strictly **`ρ ≤ 0.988`** across `ζ ∈ [0.05, 0.50]`, `κ ∈ [0.70, 1.25]`, and `τ ∈ [8, 18] ms`.
+
+### Barrier 3 — 5.5× Real Bearing Friction During Swing-Up
+- **Problem:** Real pivot friction (`φ = 5.28` vs `0.95` in sim) damped out low-gain linear pumping, while high-gain `tanh` pumping excited the `22 Hz` servo resonance (`7.6°` HF shaking).
+- **Fix:** Kept the exact energy-injection physics $\dot{E} = -\kappa\dot{q}_2\cos(q_2)\ddot{q}_1$ ($E_{\text{up}} = 2\omega^2$), but replaced raw velocity feedback with a **phase-locked loop (PLL) resonant sinusoid** $u_{\text{raw}} = A\,e_{\text{fac}}(E)\cos(\theta_{\text{pll}})\cos(q_2)$ routed through slew limiting *before* the `22 Hz` notch. Swing-up roughness dropped `4.6×` with zero bus-voltage sag.
+
+### Barrier 4 — Hardware Safety & Endurance Verification
+- Clean motor disable (`0xFA 01`, never thermal emergency brake `0xFC`) with RX buffer drain and post-brownout `mode 0` recovery, strict `±74°` arm guard, `11.2 V` bus-voltage guard, driver status polling, and magnet-detect (`MD=1`) guard (tolerates weak-magnet `AGC=128` flag reliably).
+
+### Measured Real-Hardware Results
+
+| Experiment | Continuous Balance | Steady-State `δ` RMS | Link & Power Health | Plot |
+|---|---:|---:|---|---|
+| **Stage A:** Hand-lift upright balance (`20 s`) | **`19.98 s`** (100% of run) | **`0.96°`** (`[-2.49°, +2.34°]`) | `0` UART / `0` I²C err, `12.52 V`, `disabled_verified` | [`stageA_balance_20s_success.png`](hardware/results/stageA_balance_20s_success.png) |
+| **Stage A:** Chopstick disturbance-rejection test | **`12.66 s`** (2 full recoveries to `-6.45°`) | Active recovery `3.3×` outside deadband | `0` UART / `0` I²C err, `12.54 V`, `disabled_verified` | [`stageA_chopstick_tap_test.png`](hardware/results/stageA_chopstick_tap_test.png) |
+| **Stage B:** Autonomous swing-up (`20 s`) | **`14.03 s`** (caught at `5.98 s`) | **`0.87°`** (`0.23°` HF arm smoothness) | `0` UART err, `12.34–12.54 V`, `disabled_verified` | [`stageB_autonomous_swingup_success.png`](hardware/results/stageB_autonomous_swingup_success.png) |
+| **Stage B:** 2-minute endurance (`125 s`) | **`117.72 s`** (`11,206` ticks @ `89.65 Hz`) | **`1.03°`** (`3,128°` active arm travel) | **`0` UART / `0` I²C err**, `12.40–12.56 V`, `disabled_verified` | [`stageB_2min_endurance_success.png`](hardware/results/stageB_2min_endurance_success.png) |
+
+![2-Minute Autonomous Swing-Up and Continuous Balance](hardware/results/stageB_2min_endurance_success.png)
+
+---
+
+## Quick Start & Reproducibility
+
+### 1. Environment Setup (Python 3.10–3.12)
+```bash
+git clone https://github.com/wushuaixue-boop/rz42-furuta-pendulum.git
 cd rz42-furuta-pendulum
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m notebook identification
+# Linux / macOS: source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 ```
 
-Then open a notebook and run all cells, in the order 01 → 02 → 03.
-On Linux or macOS use `.venv/bin/python`.
-
-To look at the model: `.\.venv\Scripts\python.exe -m mujoco.viewer --mjcf mujoco\rz42_pendulum.xml`
-
-## Swing-up + LQR demo (position command only)
-
-![swing-up and catch](results/demo_swingup.gif)
-
-Full videos:
-- [`results/demo_swingup_lqr.mp4`](results/demo_swingup_lqr.mp4): 40 s run with swing-up, LQR, tap, hard push and recovery;
-- [`mujoco/results/`](mujoco/results): open-loop sine tests of the nominal model.
-
-**How the model and the controller are derived** (Kane's method → state space → position-command model → LQR and swing-up) is explained step by step in [`docs/DYNAMICS_AND_CONTROL.md`](docs/DYNAMICS_AND_CONTROL.md).
-
-```powershell
-cd $HOME\Desktop\RZ42_furuta_pendulum
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m control.viewer      # live: swing-up -> LQR -> tap -> hard push -> recovery
-.\.venv\Scripts\python.exe -m control.run_demo    # headless run, log and plots in results\
-.\.venv\Scripts\python.exe -m control.validate    # automated tests
+### 2. Reproduce Kane Dynamics, Identification & GIF 1
+```bash
+jupyter notebook identification          # run 01 -> 02 -> 03 in order
+python identification/render_ode_demo.py # regenerates results/kane_ode_sim.gif
 ```
 
-The run on the hidden plant:
-- swings up and is caught at 3.5 s;
-- balances for 26 s (0.12° RMS when undisturbed);
-- rejects a tap;
-- recovers through swing-up after a hard push.
-
-Peak motor torque is 0.25 N·m, with no saturation. All validation tests pass, including the stepper servo being 8–25 Hz while the controller assumes 15 Hz. Details are in [`docs/CONTROL_REPORT.md`](docs/CONTROL_REPORT.md).
-
-![demo](results/demo_log.png)
-
-## The model
-
-From `01_kane_model.ipynb`, in standard form $M(q)\ddot q + C(q,\dot q)\dot q + G(q) + F(\dot q) = \tau$, with $q = [q_1\ \text{arm},\ q_2\ \text{pendulum}]$, $q_2 = 0$ hanging and $\tau = [T, 0]$:
-
-$$M=\begin{bmatrix} J_0 + J_1\sin^2 q_2 & K\cos q_2\\ K\cos q_2 & J_2\end{bmatrix},\quad
-C\dot q=\begin{bmatrix}2J_1 \sin q_2\cos q_2\,\dot q_1\dot q_2 - K\sin q_2\,\dot q_2^2\\ -J_1\sin q_2\cos q_2\,\dot q_1^2\end{bmatrix},\quad
-G=\begin{bmatrix}0\\ G\sin q_2\end{bmatrix},\quad
-F=\begin{bmatrix} b_a\dot q_1 + F_a\tanh(\dot q_1/v_s)\\ b_p\dot q_2 + F_p\tanh(\dot q_2/v_s)\end{bmatrix}$$
-
-The 14 physical unknowns (masses, centres of mass, inertias, friction) enter only through **9 lumped parameters**:
-
-$$J_0 = J_a + m_a x_a^2 + m_p(r+c_p)^2 + I_{pz},\quad J_1 = I_{py}-I_{pz}+m_p l_p^2,\quad J_2 = I_{px}+m_p l_p^2,\quad K = I_{pxz}+m_p l_p(r+c_p),\quad G = g\,m_p l_p,$$
-
-plus the four friction terms $b_a, F_a, b_p, F_p$.
-
-## Parameter identification (encoders only, no torque)
-
-The procedure is designed for the **physical rig**:
-- It uses only the arm (stepper) encoder, the AS5600, loop timestamps and the arm commands. A stepper driver cannot measure torque reliably, so **torque is never used**.
-- The rig stays fully assembled.
-- The step-by-step lab procedure is in [`identification/EXPERIMENT_PROTOCOL.md`](identification/EXPERIMENT_PROTOCOL.md).
-
-**What is identified.** The stepper is position-controlled, so the measured arm motion is the input. Only the pendulum row of the equations matters:
-
-$$\ddot q_2 = -\kappa\cos q_2\,\ddot q_1 + \rho\,\sin q_2\cos q_2\,\dot q_1^2 - \omega^2\sin q_2 - \beta\,\dot q_2 - \phi\tanh(\dot q_2/v_s)$$
-
-| Ratio | Meaning | Experiments that identify it |
-|---|---|---|
-| $\omega^2 = G/J_2$ | gravity stiffness | free decays, arm held |
-| $\beta = b_p/J_2$, $\phi = F_p/J_2$ | 608ZZ viscous and Coulomb friction | free decays from 10–150° |
-| $\kappa = K/J_2$ | how arm acceleration pushes the pendulum: the control input gain | arm sines, chirp |
-| $\rho = J_1/J_2$ | centrifugal effect of arm speed | large arm swings, resonant pumping (pendulum to about 120°) |
-
-These five ratios are the complete model a balancing and swing-up controller needs, since it commands the arm's acceleration.
-
-The **absolute scale** ($J_2$, $G$, $K$, $J_1$, $b_p$, $F_p$ in SI units) comes from free decays with a **known ~10 g mass taped to the pendulum**. With a pre-assembly weighing of the pendulum it also gives the **pendulum centre of mass**.
-
-**Not identifiable without torque**, and stated as such, not filled in from the simulation:
-- the arm inertia $J_0$ and the arm friction;
-- the arm's mass and centre of mass;
-- $m_p$ and $l_p$ separately (without weighing);
-- $I_{py}$ and $I_{pz}$ separately;
-- $c_p$ and $I_{pxz}$ separately.
-
-A position-commanded stepper controller needs none of them.
-
-**Method** (`identification/02_parameter_identification.ipynb`):
-1. Resample onto a uniform grid using the logged timestamps.
-2. Calibrate the AS5600 zero from a rest recording.
-3. Take Savitzky–Golay derivatives.
-4. Linear least squares for a first estimate.
-5. **Output-error fit**: simulate the pendulum driven by the measured arm motion, starting from the CAD guess.
-6. Repeatability check on two disjoint groups of experiments.
-7. Added-mass scale, with Monte-Carlo propagation of the scale and caliper errors.
-8. Validation, then export of the upright model for the controller.
-
-**Simulation study.** The hidden MuJoCo plant `mujoco/rz42_real_plant.xml` is used only to produce the encoder logs. The identification never reads it, the ground truth, or any simulated torque. Scoring is done separately in `03_evaluate_against_truth.ipynb`:
-
-| | κ | ρ | ω² | β | φ | J2 (added mass) | l_p |
-|---|---|---|---|---|---|---|---|
-| CAD guess error | +2.7 % | −0.1 % | +3.3 % | −22 % | −23 % | −13.9 % | 42.77 mm |
-| **Identified error** | **+0.07 %** | **−0.9 %** | **−0.14 %** | **−0.02 %** | **+0.5 %** | **−0.04 %** | **45.77 ± 0.29 mm** (truth 45.80) |
-
-The ±1σ values from the fit's Jacobian are optimistic. On real data, use the **repeatability spread**: 0.2–1 %, and about 1 % for ρ and φ.
-
-**Validation** on independent runs, simulated from start to end (CAD guess → identified):
-- multisine: 83.9 % → **99.3 %**;
-- large swing: 76.5 % → **99.4 %**;
-- free decay from 45°: 58.9 % → **98.6 %**;
-- added mass moved to d2: 44.3 % → **97.5 %**. Its frequency was predicted within **0.12 %** without refitting.
-
-![validation](identification/figures/validation.png)
-
-What the simulation cannot reproduce, and the real rig will add:
-- stepper microstep ripple and missed steps;
-- play in the D-shaft coupling;
-- AS5600 cable drag;
-- magnet eccentricity.
-
-The repeatability and validation checks in notebook 02 are how you will see those on hardware.
-
-## Regenerating the dataset
-
-```powershell
-cd mujoco
-..\.venv\Scripts\python.exe make_real_plant.py      # writes rz42_real_plant*.xml and dataset/ground_truth.json
-..\.venv\Scripts\python.exe run_experiments.py      # writes dataset/experiments/*.csv
+### 3. Run MuJoCo Simulation & Validation Suite
+```bash
+python -m control.viewer                 # live 3D viewer: swing-up -> LQR -> tap -> hard push -> recovery
+python -m control.run_demo               # headless run, logs & plots in results/
+python -m control.validate               # automated robustness tests
 ```
 
-The committed dataset was produced with the equivalent C runner, `tools/mj_runner.c` (MuJoCo 3.3.7, Linux): `python run_experiments.py --runner ../tools/mj_runner`.
+### 4. Reproduce the Real-Hardware Controller & Run on a Linux SBC
+```bash
+python hardware/design_controller.py     # recomputes 6-state K, 22 Hz notch & 12-state stability check
+```
+To run on your own PD42S1 + AS5600 Linux SBC rig (standalone, `Ctrl+C` safely disables the motor), see [`hardware/README.md`](hardware/README.md):
+```bash
+python3 hardware/fast_furuta.py \
+  --mode swingup --no-watchdog \
+  --uart-dev /dev/ttyS5 --i2c-bus /dev/i2c-3 \
+  --config hardware/upright_config.json \
+  --output runs/swingup_demo \
+  --duration 125 --rate 100 --rpm 900 --acc 200 --gap-ms 2.5 \
+  --q1-limit-deg 74 --cmd-limit-deg 65 --q2-down-raw 1821.5 --q2-sign -1
+```
 
-## Hardware summary
+---
+
+## Hardware Bill of Materials
 
 | Part | Notes |
 |---|---|
-| Motor | ZDT 42×48 closed-loop stepper with Y42 V2.0 driver board, D-shaft into the arm hub (set screw + heat insert) |
-| Pendulum bearing | 608ZZ, in a separate bearing housing screwed onto the arm with M3 + heat inserts |
-| Pendulum encoder | AS5600 on the arm, diametric magnet D6×2.5 in the pendulum journal |
-| Power | 70×55×20 battery pack in the base; control board outside the base |
-| Prints | PLA, 15 % infill, 2 perimeters; all threads are M3×5×4 heat inserts |
+| Motor & driver | 42 mm closed-loop stepper with UART position-mode driver (PD42S1 / ZDT-42), D-shaft into arm hub (M3 set screw + heat insert) |
+| Pendulum bearing | 608ZZ in a separate 3D-printed bearing housing mounted to the arm |
+| Pendulum encoder | AS5600 12-bit magnetic encoder (I²C `0x36`), diametric magnet (`D6×2` / `D6×2.5`) in the pendulum journal |
+| Controller board | Any Linux SBC with TTL UART (`115200 8N1`) + I²C (tested on Allwinner H618 running Debian 13) |
+| Power | External `12–32 V` (`≥ 3 A`) supply with accessible physical cutoff switch |
+| Structure | 3D-printed PLA (`15%` infill, 2 perimeters, M3×5×4 heat-set inserts); STEP files in [`cad/step/`](cad/step) |
 
 ## License
 
-MIT, see [`LICENSE`](LICENSE). This project builds on Henrique Ferrolho's MIT-licensed [rotary-inverted-pendulum](https://github.com/ferrolho/rotary-inverted-pendulum); his copyright notice is kept in [`NOTICE.md`](NOTICE.md).
+MIT, see [`LICENSE`](LICENSE). Builds on Henrique Ferrolho's MIT-licensed [rotary-inverted-pendulum](https://github.com/ferrolho/rotary-inverted-pendulum); see [`NOTICE.md`](NOTICE.md).

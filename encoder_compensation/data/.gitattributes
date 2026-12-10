@@ -1,3 +1,0 @@
-# Preserve the original bytes of the archived hardware recordings.
-*.csv -text
-*.json -text
